@@ -1,6 +1,6 @@
 import time
 from dataclasses import dataclass
-from groq import Groq
+from groq import Groq, NotFoundError, AuthenticationError, RateLimitError
 
 
 @dataclass
@@ -34,6 +34,28 @@ AGENT_PROMPTS = {
 }
 
 
+def get_available_models(api_key: str) -> list[str]:
+    """Fetches active chat-capable models enabled for this Groq API key."""
+    fallback_models = [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+    ]
+    try:
+        client = Groq(api_key=api_key.strip())
+        models_resp = client.models.list()
+        excluded = ("whisper", "guard", "orpheus", "tts")
+        active = [
+            m.id
+            for m in models_resp.data
+            if getattr(m, "active", True) and not any(x in m.id.lower() for x in excluded)
+        ]
+        return sorted(active) if active else fallback_models
+    except Exception:
+        return fallback_models
+
+
 def execute_agent(
     api_key: str,
     model: str,
@@ -42,17 +64,27 @@ def execute_agent(
     temperature: float = 0.4,
 ) -> AgentResult:
     """Runs a single Groq LLM agent step and returns output with telemetry."""
-    client = Groq(api_key=api_key)
+    client = Groq(api_key=api_key.strip())
     start_time = time.perf_counter()
 
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": AGENT_PROMPTS[agent_key]},
-            {"role": "user", "content": user_input},
-        ],
-        temperature=temperature,
-    )
+    try:
+        response = client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": AGENT_PROMPTS[agent_key]},
+                {"role": "user", "content": user_input},
+            ],
+            temperature=temperature,
+        )
+    except NotFoundError as e:
+        raise RuntimeError(
+            f"Model '{model}' was not found or is disabled in your Groq project. "
+            f"Pick another model from the sidebar dropdown. Details: {e}"
+        ) from e
+    except AuthenticationError as e:
+        raise RuntimeError("Invalid Groq API key. Double-check your key in the sidebar.") from e
+    except RateLimitError as e:
+        raise RuntimeError(f"Groq rate limit hit for '{model}'. Wait a moment or switch models.") from e
 
     elapsed = round(time.perf_counter() - start_time, 2)
     tokens = response.usage.total_tokens if response.usage else 0

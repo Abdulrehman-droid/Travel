@@ -31,7 +31,13 @@ def reset_workflow():
 # --- SIDEBAR ---
 with st.sidebar:
     st.header("⚙️ Workflow Config")
-    default_key = st.secrets.get("GROQ_API_KEY", "") if hasattr(st, "secrets") else ""
+    default_key = ""
+    try:
+        if "GROQ_API_KEY" in st.secrets:
+            default_key = st.secrets["GROQ_API_KEY"]
+    except Exception:
+        pass
+
     api_key = st.text_input(
         "Groq API Key",
         type="password",
@@ -73,7 +79,7 @@ with p3:
     elif stage >= 4:
         st.info("✅ **3. Human Approved**")
     else:
-        st.secondary("⏸️ **3. Human Gate**" if hasattr(st, "secondary") else "⏸️ **3. Human Gate**")
+        st.info("⏸️ **3. Human Gate**")
 with p4:
     st.success("✅ **4. Logistics Pack**" if stage >= 4 else "⏳ **4. Logistics Pack**")
 
